@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Control",
     platforms: [
-        .macOS(.v15)
+        .macOS("15.0")
     ],
     targets: [
         .executableTarget(
