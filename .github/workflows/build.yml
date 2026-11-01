@@ -23,18 +23,18 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Build Control.app
+      - name: Build 桌面控制.app
         run: ./build.sh
 
       - name: Upload app
         uses: actions/upload-artifact@v4
         with:
-          name: Control
-          path: build/Control.zip
+          name: 桌面控制
+          path: build/桌面控制.zip
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/Control.zip
+          files: build/桌面控制.zip
           generate_release_notes: true

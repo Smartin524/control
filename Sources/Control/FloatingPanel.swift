@@ -17,6 +17,7 @@ final class FloatingPanel: NSPanel {
             defer: false
         )
 
+        alphaValue = 0.35
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isFloatingPanel = true
@@ -36,7 +37,7 @@ final class FloatingPanel: NSPanel {
         contentView = host
 
         setContentSize(host.fittingSize)
-        restorePositionOrPlaceAtTopRight()
+        restorePositionOrPlaceAtBottomLeft()
     }
 
     override var canBecomeKey: Bool { true }
@@ -49,18 +50,23 @@ final class FloatingPanel: NSPanel {
         var newFrame = frame
         let newWidth = ceil(size.width)
         let newHeight = ceil(size.height)
-        // Keep the top-right corner anchored so the bar grows to the left.
-        newFrame.origin.x += newFrame.width - newWidth
-        newFrame.origin.y += newFrame.height - newHeight
+        // Keep the bottom-left corner anchored as optional buttons are added.
         newFrame.size = NSSize(width: newWidth, height: newHeight)
         guard newFrame != frame else { return }
         setFrame(newFrame, display: true, animate: true)
         savePosition()
     }
 
+    func setHovered(_ hovered: Bool) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            animator().alphaValue = hovered ? 1 : 0.35
+        }
+    }
+
     func resetPosition() {
         UserDefaults.standard.removeObject(forKey: Self.frameKey)
-        placeAtTopRight()
+        placeAtBottomLeft()
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -74,7 +80,7 @@ final class FloatingPanel: NSPanel {
         UserDefaults.standard.set(NSStringFromRect(frame), forKey: Self.frameKey)
     }
 
-    private func restorePositionOrPlaceAtTopRight() {
+    private func restorePositionOrPlaceAtBottomLeft() {
         if let saved = UserDefaults.standard.string(forKey: Self.frameKey) {
             let rect = NSRectFromString(saved)
             let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(rect) }
@@ -83,16 +89,16 @@ final class FloatingPanel: NSPanel {
                 return
             }
         }
-        placeAtTopRight()
+        placeAtBottomLeft()
     }
 
-    private func placeAtTopRight() {
+    private func placeAtBottomLeft() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
         let inset: CGFloat = 16
         let origin = NSPoint(
-            x: visible.maxX - frame.width - inset,
-            y: visible.maxY - frame.height - inset
+            x: visible.minX + inset,
+            y: visible.minY + inset
         )
         setFrameOrigin(origin)
         savePosition()
