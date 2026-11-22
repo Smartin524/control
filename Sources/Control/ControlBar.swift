@@ -92,7 +92,7 @@ struct ControlBar: View {
         Button("辅助功能权限…") {
             SpaceSwitcher.openAccessibilitySettings()
         }
-        Button("重置位置") {
+        Button("恢复默认位置") {
             FloatingPanel.shared?.resetPosition()
         }
         Divider()
