@@ -10,6 +10,8 @@ struct ControlBar: View {
     @AppStorage("showDesktopButtons") private var showDesktopButtons = false
     @State private var spaces: [DesktopInventory.Space] = []
     @State private var currentSpaceID: UInt64?
+    /// Size of a visible arrow, so a hidden one can leave an empty slot of the same size.
+    @State private var arrowSize = CGSize(width: 44, height: 44)
     @AppStorage("showMissionControl") private var showMissionControl = false
     @AppStorage("grabFocusBeforeSending") private var grabFocus = false
 
@@ -76,10 +78,14 @@ struct ControlBar: View {
 
     private var buttons: some View {
         HStack(spacing: 6) {
-            GlassButton(symbol: "chevron.left", help: "上一个桌面  ⌃←") {
-                SpaceSwitcher.perform(.previous)
+            if isAtFirstSpace {
+                arrowPlaceholder
+            } else {
+                GlassButton(symbol: "chevron.left", help: "上一个桌面  ⌃←") {
+                    SpaceSwitcher.perform(.previous)
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { arrowSize = $0 }
             }
-            .edgeHidden(isAtFirstSpace)
 
             if showDesktopButtons {
                 ForEach(spaces) { space in
@@ -95,12 +101,25 @@ struct ControlBar: View {
                 }
             }
 
-            GlassButton(symbol: "chevron.right", help: "下一个桌面  ⌃→") {
-                SpaceSwitcher.perform(.next)
+            if isAtLastSpace {
+                arrowPlaceholder
+            } else {
+                GlassButton(symbol: "chevron.right", help: "下一个桌面  ⌃→") {
+                    SpaceSwitcher.perform(.next)
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { arrowSize = $0 }
             }
-            .edgeHidden(isAtLastSpace)
         }
         .animation(.easeInOut(duration: 0.15), value: currentSpaceID)
+    }
+
+    /// An empty slot where an edge arrow would be. Fading the button itself does not
+    /// work: the glass container keeps drawing its glass shape at full opacity, so the
+    /// button is swapped for clear space of the same size and the others stay put.
+    private var arrowPlaceholder: some View {
+        Color.clear
+            .frame(width: arrowSize.width, height: arrowSize.height)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Context menu
@@ -170,16 +189,6 @@ private struct GlassButton: View {
         case .text(let text):
             Text(text)
         }
-    }
-}
-
-private extension View {
-    /// Hides an arrow at the first or last space but keeps its slot, so the
-    /// other buttons do not shift under the pointer during repeated clicks.
-    func edgeHidden(_ hidden: Bool) -> some View {
-        opacity(hidden ? 0 : 1)
-            .allowsHitTesting(!hidden)
-            .accessibilityHidden(hidden)
     }
 }
 
