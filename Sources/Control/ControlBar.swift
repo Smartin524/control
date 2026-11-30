@@ -9,6 +9,7 @@ struct ControlBar: View {
 
     @AppStorage("showDesktopButtons") private var showDesktopButtons = false
     @State private var spaces: [DesktopInventory.Space] = []
+    @State private var currentSpaceID: UInt64?
     @AppStorage("showMissionControl") private var showMissionControl = false
     @AppStorage("grabFocusBeforeSending") private var grabFocus = false
 
@@ -23,13 +24,17 @@ struct ControlBar: View {
             } action: { size in
                 FloatingPanel.shared?.fit(to: size)
             }
-            .task(id: showDesktopButtons) {
-                guard showDesktopButtons else { return }
+            .task {
+                // Polling also catches spaces being added, removed or reordered;
+                // the notification below makes ordinary switches update at once.
                 while !Task.isCancelled {
-                    spaces = DesktopInventory.read(screen: FloatingPanel.shared?.screen)?.spaces ?? []
+                    refreshSpaces()
                     do { try await Task.sleep(for: .seconds(1)) }
                     catch { return }
                 }
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
+                refreshSpaces()
             }
             .onAppear {
                 SpaceSwitcher.grabFocusBeforeSending = grabFocus
@@ -37,6 +42,23 @@ struct ControlBar: View {
             .onChange(of: grabFocus) { _, newValue in
                 SpaceSwitcher.grabFocusBeforeSending = newValue
             }
+    }
+
+    private func refreshSpaces() {
+        let snapshot = DesktopInventory.read(screen: FloatingPanel.shared?.screen)
+        spaces = snapshot?.spaces ?? []
+        currentSpaceID = snapshot?.currentID
+    }
+
+    /// True on the first space. Unknown positions keep both arrows visible.
+    private var isAtFirstSpace: Bool {
+        guard let currentSpaceID, let first = spaces.first else { return false }
+        return first.id == currentSpaceID
+    }
+
+    private var isAtLastSpace: Bool {
+        guard let currentSpaceID, let last = spaces.last else { return false }
+        return last.id == currentSpaceID
     }
 
     // MARK: - Bar
@@ -57,6 +79,7 @@ struct ControlBar: View {
             GlassButton(symbol: "chevron.left", help: "上一个桌面  ⌃←") {
                 SpaceSwitcher.perform(.previous)
             }
+            .edgeHidden(isAtFirstSpace)
 
             if showDesktopButtons {
                 ForEach(spaces) { space in
@@ -75,7 +98,9 @@ struct ControlBar: View {
             GlassButton(symbol: "chevron.right", help: "下一个桌面  ⌃→") {
                 SpaceSwitcher.perform(.next)
             }
+            .edgeHidden(isAtLastSpace)
         }
+        .animation(.easeInOut(duration: 0.15), value: currentSpaceID)
     }
 
     // MARK: - Context menu
@@ -145,6 +170,16 @@ private struct GlassButton: View {
         case .text(let text):
             Text(text)
         }
+    }
+}
+
+private extension View {
+    /// Hides an arrow at the first or last space but keeps its slot, so the
+    /// other buttons do not shift under the pointer during repeated clicks.
+    func edgeHidden(_ hidden: Bool) -> some View {
+        opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
     }
 }
 
