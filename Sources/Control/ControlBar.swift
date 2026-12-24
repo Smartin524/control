@@ -9,6 +9,9 @@ struct ControlBar: View {
 
     @AppStorage("showDesktopButtons") private var showDesktopButtons = false
     @State private var spaces: [DesktopInventory.Space] = []
+    @State private var currentSpaceID: UInt64?
+    /// Size of a visible arrow, so a hidden one can leave an empty slot of the same size.
+    @State private var arrowSize = CGSize(width: 44, height: 44)
     @AppStorage("showMissionControl") private var showMissionControl = false
     @AppStorage("grabFocusBeforeSending") private var grabFocus = false
 
@@ -23,13 +26,17 @@ struct ControlBar: View {
             } action: { size in
                 FloatingPanel.shared?.fit(to: size)
             }
-            .task(id: showDesktopButtons) {
-                guard showDesktopButtons else { return }
+            .task {
+                // Polling also catches spaces being added, removed or reordered;
+                // the notification below makes ordinary switches update at once.
                 while !Task.isCancelled {
-                    spaces = DesktopInventory.read(screen: FloatingPanel.shared?.screen)?.spaces ?? []
+                    refreshSpaces()
                     do { try await Task.sleep(for: .seconds(1)) }
                     catch { return }
                 }
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
+                refreshSpaces()
             }
             .onAppear {
                 SpaceSwitcher.grabFocusBeforeSending = grabFocus
@@ -37,6 +44,23 @@ struct ControlBar: View {
             .onChange(of: grabFocus) { _, newValue in
                 SpaceSwitcher.grabFocusBeforeSending = newValue
             }
+    }
+
+    private func refreshSpaces() {
+        let snapshot = DesktopInventory.read(screen: FloatingPanel.shared?.screen)
+        spaces = snapshot?.spaces ?? []
+        currentSpaceID = snapshot?.currentID
+    }
+
+    /// True on the first space. Unknown positions keep both arrows visible.
+    private var isAtFirstSpace: Bool {
+        guard let currentSpaceID, let first = spaces.first else { return false }
+        return first.id == currentSpaceID
+    }
+
+    private var isAtLastSpace: Bool {
+        guard let currentSpaceID, let last = spaces.last else { return false }
+        return last.id == currentSpaceID
     }
 
     // MARK: - Bar
@@ -54,8 +78,13 @@ struct ControlBar: View {
 
     private var buttons: some View {
         HStack(spacing: 6) {
-            GlassButton(symbol: "chevron.left", help: "上一个桌面  ⌃←") {
-                SpaceSwitcher.perform(.previous)
+            if isAtFirstSpace {
+                arrowPlaceholder
+            } else {
+                GlassButton(symbol: "chevron.left", help: "上一个桌面  ⌃←") {
+                    SpaceSwitcher.perform(.previous)
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { arrowSize = $0 }
             }
 
             if showDesktopButtons {
@@ -72,10 +101,25 @@ struct ControlBar: View {
                 }
             }
 
-            GlassButton(symbol: "chevron.right", help: "下一个桌面  ⌃→") {
-                SpaceSwitcher.perform(.next)
+            if isAtLastSpace {
+                arrowPlaceholder
+            } else {
+                GlassButton(symbol: "chevron.right", help: "下一个桌面  ⌃→") {
+                    SpaceSwitcher.perform(.next)
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { arrowSize = $0 }
             }
         }
+        .animation(.easeInOut(duration: 0.15), value: currentSpaceID)
+    }
+
+    /// An empty slot where an edge arrow would be. Fading the button itself does not
+    /// work: the glass container keeps drawing its glass shape at full opacity, so the
+    /// button is swapped for clear space of the same size and the others stay put.
+    private var arrowPlaceholder: some View {
+        Color.clear
+            .frame(width: arrowSize.width, height: arrowSize.height)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Context menu
@@ -92,7 +136,7 @@ struct ControlBar: View {
         Button("辅助功能权限…") {
             SpaceSwitcher.openAccessibilitySettings()
         }
-        Button("重置位置") {
+        Button("恢复默认位置") {
             FloatingPanel.shared?.resetPosition()
         }
         Divider()

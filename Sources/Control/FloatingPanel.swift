@@ -23,7 +23,9 @@ final class FloatingPanel: NSPanel {
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
         hidesOnDeactivate = false
-        isMovableByWindowBackground = true
+        // Dragging is handled in sendEvent so it also works when the drag
+        // starts on a button; the SwiftUI host never reports itself movable.
+        isMovableByWindowBackground = false
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
@@ -69,9 +71,83 @@ final class FloatingPanel: NSPanel {
         placeAtBottomLeft()
     }
 
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        savePosition()
+    // MARK: - Dragging
+
+    /// Distance the pointer must travel before a press turns into a drag,
+    /// so ordinary clicks on the buttons still switch desktops.
+    private static let dragThreshold: CGFloat = 4
+
+    private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    private var isDragging = false
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            dragStart = (NSEvent.mouseLocation, frame.origin)
+            isDragging = false
+            super.sendEvent(event)
+
+        case .leftMouseDragged:
+            guard let start = dragStart else {
+                super.sendEvent(event)
+                return
+            }
+            let mouse = NSEvent.mouseLocation
+            let dx = mouse.x - start.mouse.x
+            let dy = mouse.y - start.mouse.y
+            if !isDragging {
+                guard hypot(dx, dy) >= Self.dragThreshold else {
+                    super.sendEvent(event)
+                    return
+                }
+                isDragging = true
+                cancelPendingClick(for: event)
+            }
+            setFrameOrigin(NSPoint(x: start.origin.x + dx, y: start.origin.y + dy))
+
+        case .leftMouseUp:
+            let wasDragging = isDragging
+            dragStart = nil
+            isDragging = false
+            if wasDragging {
+                keepOnScreen()
+                savePosition()
+            } else {
+                super.sendEvent(event)
+            }
+
+        default:
+            super.sendEvent(event)
+        }
+    }
+
+    /// Releases the pressed button far outside the window so SwiftUI treats
+    /// the press as cancelled and does not fire its action after the drag.
+    private func cancelPendingClick(for event: NSEvent) {
+        guard let release = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: NSPoint(x: -10_000, y: -10_000),
+            modifierFlags: event.modifierFlags,
+            timestamp: event.timestamp,
+            windowNumber: windowNumber,
+            context: nil,
+            eventNumber: event.eventNumber,
+            clickCount: 1,
+            pressure: 0
+        ) else { return }
+        super.sendEvent(release)
+    }
+
+    /// Pulls the bar back inside the visible area of the screen it was dropped on.
+    private func keepOnScreen() {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        var origin = frame.origin
+        origin.x = min(max(origin.x, visible.minX), visible.maxX - frame.width)
+        origin.y = min(max(origin.y, visible.minY), visible.maxY - frame.height)
+        if origin != frame.origin { setFrameOrigin(origin) }
     }
 
     // MARK: - Position persistence
